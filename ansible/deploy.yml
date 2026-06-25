@@ -1,0 +1,118 @@
+---
+# ═══════════════════════════════════════════════════════════════
+# Плейбук развёртывания приложения "Медицинская поликлиника"
+# Что делает: на чистом Debian-сервере ставит Docker,
+# копирует проект и поднимает все сервисы через docker compose.
+# Запуск:  ansible-playbook deploy.yml --ask-become-pass
+# ═══════════════════════════════════════════════════════════════
+
+- name: Развёртывание clinic-project на сервере
+  hosts: clinic
+  become: true   # выполнять задачи с правами root (sudo)
+
+  vars:
+    project_src: "../"                       # папка проекта на Mac (control node)
+    project_dest: "/opt/clinic-project"      # куда положить проект на сервере
+
+  tasks:
+    # ─── Шаг 1. Подготовка системы ───────────────────────────────
+    - name: Обновить кеш пакетов apt
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Установить зависимости для Docker
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+        state: present
+
+    # ─── Шаг 2. Установка Docker ─────────────────────────────────
+    - name: Создать директорию для GPG-ключа Docker
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Добавить официальный GPG-ключ Docker
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/debian/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Добавить репозиторий Docker
+      ansible.builtin.apt_repository:
+        repo: "deb [arch={{ ansible_architecture | replace('aarch64','arm64') | replace('x86_64','amd64') }} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian {{ ansible_distribution_release }} stable"
+        state: present
+        filename: docker
+
+    - name: Установить Docker Engine и плагин compose
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+
+    - name: Запустить и включить службу Docker
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Добавить пользователя в группу docker
+      ansible.builtin.user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: true
+
+    # ─── Шаг 3. Копирование проекта ──────────────────────────────
+    - name: Создать директорию проекта на сервере
+      ansible.builtin.file:
+        path: "{{ project_dest }}"
+        state: directory
+        mode: "0755"
+
+    - name: Упаковать проект на control node (без node_modules и .git)
+      ansible.builtin.shell:
+        cmd: >
+          tar --exclude='node_modules' --exclude='.git' --exclude='dist'
+          --exclude='ansible' -czf /tmp/clinic-project.tar.gz -C "{{ project_src }}" .
+      delegate_to: localhost
+      become: false
+
+    - name: Распаковать проект на сервере
+      ansible.builtin.unarchive:
+        src: /tmp/clinic-project.tar.gz
+        dest: "{{ project_dest }}"
+
+    - name: Создать .env из .env.example, если его нет
+      ansible.builtin.copy:
+        src: "{{ project_dest }}/.env.example"
+        dest: "{{ project_dest }}/.env"
+        remote_src: true
+        force: false
+
+    # ─── Шаг 4. Запуск приложения ────────────────────────────────
+    - name: Поднять сервисы через docker compose
+      ansible.builtin.command:
+        cmd: docker compose up -d --build
+        chdir: "{{ project_dest }}"
+
+    # ─── Шаг 5. Проверка ─────────────────────────────────────────
+    - name: Подождать, пока backend ответит на /health
+      ansible.builtin.uri:
+        url: http://localhost:3000/health
+        status_code: 200
+      register: health
+      retries: 10
+      delay: 6
+      until: health.status == 200
+
+    - name: Показать результат
+      ansible.builtin.debug:
+        msg: "Приложение развёрнуто. Frontend: http://{{ ansible_host }}:3001  Backend: http://{{ ansible_host }}:3000"

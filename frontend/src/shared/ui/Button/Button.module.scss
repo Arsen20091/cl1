@@ -1,0 +1,70 @@
+.button {
+    cursor: pointer;
+    color: var(--primary-color);
+    display: block;
+    padding: 10px 15px;
+    transition: 0.4s;
+    /* stylelint-disable-next-line font-family-no-missing-generic-family-keyword */
+    font-family: nunito;
+
+    &:hover {
+        opacity: 0.7;
+    }
+}
+
+.clear {
+    border: none;
+    background: none;
+    outline: none;
+}
+
+.outline {
+    border: 1px solid var(--primary-color);
+    color: var(--primary-color);
+    background: none;
+}
+
+.sizeM {
+    font-size: var(--font-size-m);
+}
+
+.sizeL {
+    font-size: var(--font-size-l);
+}
+
+.sizeXl {
+    font-size: var(--font-size-xl);
+}
+
+.disabled {
+    opacity: 0.5;
+}
+
+.bold {
+    font-weight: bold;
+}
+
+.scale {
+    &:hover {
+        transform: scale(1.05);
+    }
+}
+
+.underline {
+    position: relative;
+
+    &::after {
+        content: '';
+        position: absolute;
+        bottom: 12px;
+        left: 15px;
+        width: 0;
+        height: 2px;
+        background-color: var(--primary-color);
+        transition: width 0.3s ease-in-out;
+    }
+
+    &:hover::after {
+        width: 70%;
+    }
+}
